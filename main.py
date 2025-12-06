@@ -3,28 +3,47 @@ from tradingagents.default_config import DEFAULT_CONFIG
 
 from dotenv import load_dotenv
 
-# Load environment variables from .env file
+# Load environment variables from .env file (e.g., for GOOGLE_API_KEY)
 load_dotenv()
 
-# Create a custom config
+# The default_config is now set to use Google and Spark.
+# We will create a custom config to override parts of it for this test run.
 config = DEFAULT_CONFIG.copy()
-config["deep_think_llm"] = "gpt-4o-mini"  # Use a different model
-config["quick_think_llm"] = "gpt-4o-mini"  # Use a different model
-config["max_debate_rounds"] = 1  # Increase debate rounds
 
-# Configure data vendors (default uses yfinance and alpha_vantage)
+# --- GABI Project Integration & Hybrid Test Setup ---
+
+# 1. Configure the path to your Delta Lake.
+# This relative path works if you run from the 'dadp' project root.
+config["data_lake_path"] = "gabi_data_lake" 
+
+# 2. Configure data vendors for a hybrid run.
+# We want to test the news pipeline, but use online APIs for everything else.
+print("--- Running in HYBRID mode ---")
+print("News will be read from Delta Lake (spark).")
+print("Other data will be fetched from online APIs (yfinance, alpha_vantage).")
+
 config["data_vendors"] = {
-    "core_stock_apis": "yfinance",           # Options: yfinance, alpha_vantage, local
-    "technical_indicators": "yfinance",      # Options: yfinance, alpha_vantage, local
-    "fundamental_data": "alpha_vantage",     # Options: openai, alpha_vantage, local
-    "news_data": "alpha_vantage",            # Options: openai, alpha_vantage, google, local
+    # Use online API for now, as the market data pipeline is not yet built.
+    "core_stock_apis": "yfinance",
+    "technical_indicators": "yfinance",
+    
+    # Use our new pipeline for news data.
+    "news_data": "spark",
+    
+    # Use online API for fundamentals.
+    "fundamental_data": "alpha_vantage",
 }
 
-# Initialize with custom config
+# The LLM provider is already set to 'google' in the default_config.
+# No need to change it here unless you want to test something different.
+
+# Initialize with our custom hybrid config
 ta = TradingAgentsGraph(debug=True, config=config)
 
-# forward propagate
-_, decision = ta.propagate("NVDA", "2024-05-10")
+# Forward propagate for a specific stock and date
+# This will now use the hybrid data source configuration.
+_, decision = ta.propagate("NVDA", "2025-06-12")
+print("--- Final Decision ---")
 print(decision)
 
 # Memorize mistakes and reflect

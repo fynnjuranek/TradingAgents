@@ -8,26 +8,29 @@ DEFAULT_CONFIG = {
         os.path.abspath(os.path.join(os.path.dirname(__file__), ".")),
         "dataflows/data_cache",
     ),
-    # LLM settings
-    "llm_provider": "openai",
-    "deep_think_llm": "o4-mini",
-    "quick_think_llm": "gpt-4o-mini",
-    "backend_url": "https://api.openai.com/v1",
+    # --- GABI Project Configuration ---
+    # LLM settings updated to use Google Gemini
+    "llm_provider": "google",
+    "deep_think_llm": "gemini-2.5-flash",
+    "quick_think_llm": "gemini-2.5-flash",
+    "GOOGLE_API_KEY": "",
+    # The backend_url is not needed for Google, the library uses the API key from the .env file
+    "backend_url": None,
+    # Data vendor configuration updated to use the Delta Lake exclusively
+    "data_vendors": {
+        "core_stock_apis": "spark",       # Use Delta Lake via spark_lake_reader
+        "technical_indicators": "spark",  # Use Delta Lake via spark_lake_reader
+        "fundamental_data": "spark",      # Use Delta Lake via spark_lake_reader
+        "news_data": "spark",             # Use Delta Lake via spark_lake_reader
+    },
+    # --- Original Settings ---
     # Debate and discussion settings
     "max_debate_rounds": 1,
     "max_risk_discuss_rounds": 1,
     "max_recur_limit": 100,
-    # Data vendor configuration
-    # Category-level configuration (default for all tools in category)
-    "data_vendors": {
-        "core_stock_apis": "yfinance",       # Options: yfinance, alpha_vantage, local
-        "technical_indicators": "yfinance",  # Options: yfinance, alpha_vantage, local
-        "fundamental_data": "alpha_vantage", # Options: openai, alpha_vantage, local
-        "news_data": "alpha_vantage",        # Options: openai, alpha_vantage, google, local
-    },
-    # Tool-level configuration (takes precedence over category-level)
+    
+    # Tool-level configuration (can be used to override category settings if needed)
     "tool_vendors": {
-        # Example: "get_stock_data": "alpha_vantage",  # Override category default
-        # Example: "get_news": "openai",               # Override category default
+        # Example: "get_stock_data": "yfinance", # Would override the "spark" default
     },
 }

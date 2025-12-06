@@ -1,41 +1,83 @@
 import chromadb
 from chromadb.config import Settings
+import os
+
+# --- Embedding Provider Imports ---
+# Keep OpenAI for original functionality
 from openai import OpenAI
+# Import the Google embedding model for our new provider
+from langchain_google_genai.embeddings import GoogleGenerativeAIEmbeddings
 
 
 class FinancialSituationMemory:
     def __init__(self, name, config):
-        if config["backend_url"] == "http://localhost:11434/v1":
-            self.embedding = "nomic-embed-text"
+        self.config = config
+        self.embedding_model = None
+
+        # --- Embedding Model Setup based on Configuration ---
+        provider = self.config.get("llm_provider", "openai").lower()
+
+        if provider == "google":
+            print("INFO: Initializing memory with GoogleGenerativeAIEmbeddings.")
+            google_api_key = os.getenv("GOOGLE_API_KEY")
+            if not google_api_key:
+                raise ValueError("GOOGLE_API_KEY not found in environment variables. It's required for Google embeddings.")
+            
+            # Instantiate the Google embedding model
+            self.embedding_model = GoogleGenerativeAIEmbeddings(
+                model="models/embedding-001",  # A standard, powerful embedding model from Google
+                google_api_key=google_api_key
+            )
         else:
-            self.embedding = "text-embedding-3-small"
-        self.client = OpenAI(base_url=config["backend_url"])
+            print(f"INFO: Initializing memory with OpenAI-compatible embeddings (Provider: {provider}).")
+            if config.get("backend_url") == "http://localhost:11434/v1":
+                embedding_name = "nomic-embed-text"
+            else:
+                embedding_name = "text-embedding-3-small"
+            
+            openai_client = OpenAI(base_url=config.get("backend_url"))
+
+            # We create a small wrapper class to make the OpenAI client behave
+            # exactly like the LangChain embedding models, simplifying the rest of the code.
+            class OpenAIEmbeddingsWrapper:
+                def __init__(self, client, model_name):
+                    self.client = client
+                    self.model_name = model_name
+                
+                def embed_query(self, text: str):
+                    """Embeds a single piece of text."""
+                    return self.client.embeddings.create(model=self.model_name, input=text).data[0].embedding
+                
+                def embed_documents(self, texts: list[str]):
+                    """Embeds a list of texts in a single API call."""
+                    response = self.client.embeddings.create(model=self.model_name, input=texts)
+                    return [data.embedding for data in response.data]
+
+            self.embedding_model = OpenAIEmbeddingsWrapper(openai_client, embedding_name)
+
+        # Initialize the vector database
         self.chroma_client = chromadb.Client(Settings(allow_reset=True))
         self.situation_collection = self.chroma_client.create_collection(name=name)
 
-    def get_embedding(self, text):
-        """Get OpenAI embedding for a text"""
+    def get_embedding(self, text: str) -> list[float]:
+        """Get embedding for a single text using the configured model."""
+        if not self.embedding_model:
+            raise ValueError("Embedding model not initialized.")
+        return self.embedding_model.embed_query(text)
+
+    def add_situations(self, situations_and_advice: list[tuple[str, str]]):
+        """Add financial situations and their corresponding advice."""
+        if not situations_and_advice:
+            return
+
+        situations = [item[0] for item in situations_and_advice]
+        advice = [item[1] for item in situations_and_advice]
         
-        response = self.client.embeddings.create(
-            model=self.embedding, input=text
-        )
-        return response.data[0].embedding
-
-    def add_situations(self, situations_and_advice):
-        """Add financial situations and their corresponding advice. Parameter is a list of tuples (situation, rec)"""
-
-        situations = []
-        advice = []
-        ids = []
-        embeddings = []
-
         offset = self.situation_collection.count()
+        ids = [str(offset + i) for i in range(len(situations))]
 
-        for i, (situation, recommendation) in enumerate(situations_and_advice):
-            situations.append(situation)
-            advice.append(recommendation)
-            ids.append(str(offset + i))
-            embeddings.append(self.get_embedding(situation))
+        # Get embeddings for all situations in one batch for efficiency
+        embeddings = self.embedding_model.embed_documents(situations)
 
         self.situation_collection.add(
             documents=situations,
@@ -44,8 +86,8 @@ class FinancialSituationMemory:
             ids=ids,
         )
 
-    def get_memories(self, current_situation, n_matches=1):
-        """Find matching recommendations using OpenAI embeddings"""
+    def get_memories(self, current_situation: str, n_matches: int = 1) -> list[dict]:
+        """Find matching recommendations using the configured embedding model."""
         query_embedding = self.get_embedding(current_situation)
 
         results = self.situation_collection.query(
@@ -53,6 +95,10 @@ class FinancialSituationMemory:
             n_results=n_matches,
             include=["metadatas", "documents", "distances"],
         )
+
+        # Handle cases where no results are found
+        if not results or not results.get("documents") or not results["documents"][0]:
+            return []
 
         matched_results = []
         for i in range(len(results["documents"][0])):
@@ -68,46 +114,38 @@ class FinancialSituationMemory:
 
 
 if __name__ == "__main__":
-    # Example usage
-    matcher = FinancialSituationMemory()
+    # Example usage requires a config dictionary and a .env file for the API key
+    print("Running memory.py example...")
+    
+    # Mock config for testing
+    mock_config = {
+        "llm_provider": "google", # or "openai"
+        "backend_url": None,
+    }
 
-    # Example data
+    # Make sure to have a .env file with GOOGLE_API_KEY or OPENAI_API_KEY
+    from dotenv import load_dotenv
+    load_dotenv(dotenv_path="../../.env") # Assumes .env is in the 'dadp' root
+
+    memory = FinancialSituationMemory(name="test_memory", config=mock_config)
+
     example_data = [
-        (
-            "High inflation rate with rising interest rates and declining consumer spending",
-            "Consider defensive sectors like consumer staples and utilities. Review fixed-income portfolio duration.",
-        ),
-        (
-            "Tech sector showing high volatility with increasing institutional selling pressure",
-            "Reduce exposure to high-growth tech stocks. Look for value opportunities in established tech companies with strong cash flows.",
-        ),
-        (
-            "Strong dollar affecting emerging markets with increasing forex volatility",
-            "Hedge currency exposure in international positions. Consider reducing allocation to emerging market debt.",
-        ),
-        (
-            "Market showing signs of sector rotation with rising yields",
-            "Rebalance portfolio to maintain target allocations. Consider increasing exposure to sectors benefiting from higher rates.",
-        ),
+        ("High inflation with rising interest rates", "Consider defensive stocks."),
+        ("Tech sector shows high volatility", "Reduce exposure to high-growth tech."),
     ]
+    memory.add_situations(example_data)
 
-    # Add the example situations and recommendations
-    matcher.add_situations(example_data)
-
-    # Example query
-    current_situation = """
-    Market showing increased volatility in tech sector, with institutional investors 
-    reducing positions and rising interest rates affecting growth stock valuations
-    """
-
+    current_situation = "Market is volatile in the tech industry"
     try:
-        recommendations = matcher.get_memories(current_situation, n_matches=2)
-
-        for i, rec in enumerate(recommendations, 1):
-            print(f"\nMatch {i}:")
-            print(f"Similarity Score: {rec['similarity_score']:.2f}")
-            print(f"Matched Situation: {rec['matched_situation']}")
-            print(f"Recommendation: {rec['recommendation']}")
-
+        recommendations = memory.get_memories(current_situation, n_matches=1)
+        for rec in recommendations:
+            print(f"\nMatch found:")
+            print(f"  Similarity: {rec['similarity_score']:.2f}")
+            print(f"  Matched Situation: {rec['matched_situation']}")
+            print(f"  Recommendation: {rec['recommendation']}")
     except Exception as e:
-        print(f"Error during recommendation: {str(e)}")
+        print(f"An error occurred: {e}")
+
+    # Clean up the test collection
+    memory.chroma_client.delete_collection(name="test_memory")
+    print("\nExample finished.")

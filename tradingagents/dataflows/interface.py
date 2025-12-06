@@ -17,6 +17,9 @@ from .alpha_vantage import (
 )
 from .alpha_vantage_common import AlphaVantageRateLimitError
 
+# Import from our new Spark Delta Lake reader
+from .spark_lake_reader import read_stock_data_from_lake, read_news_from_lake
+
 # Configuration and routing logic
 from .config import get_config
 
@@ -58,7 +61,8 @@ VENDOR_LIST = [
     "local",
     "yfinance",
     "openai",
-    "google"
+    "google",
+    "spark"  # Add spark to the list of vendors
 ]
 
 # Mapping of methods to their vendor-specific implementations
@@ -68,17 +72,20 @@ VENDOR_METHODS = {
         "alpha_vantage": get_alpha_vantage_stock,
         "yfinance": get_YFin_data_online,
         "local": get_YFin_data,
+        "spark": read_stock_data_from_lake,  # Add spark implementation
     },
     # technical_indicators
     "get_indicators": {
         "alpha_vantage": get_alpha_vantage_indicator,
         "yfinance": get_stock_stats_indicators_window,
         "local": get_stock_stats_indicators_window
+        # TODO: Add spark implementation if you have indicators in the lake
     },
     # fundamental_data
     "get_fundamentals": {
         "alpha_vantage": get_alpha_vantage_fundamentals,
         "openai": get_fundamentals_openai,
+        # TODO: Add spark implementation for fundamentals
     },
     "get_balance_sheet": {
         "alpha_vantage": get_alpha_vantage_balance_sheet,
@@ -101,6 +108,7 @@ VENDOR_METHODS = {
         "openai": get_stock_news_openai,
         "google": get_google_news,
         "local": [get_finnhub_news, get_reddit_company_news, get_google_news],
+        "spark": read_news_from_lake,  # Add spark implementation
     },
     "get_global_news": {
         "openai": get_global_news_openai,
