@@ -42,6 +42,9 @@ ta = TradingAgentsGraph(debug=True, config=config)
 
 # Forward propagate for a specific stock and date
 # This will now use the hybrid data source configuration.
+# TODO: need to parametrize the company and trade date.
+#  Need to get it out of the ingestion with kafka and result of spark
+#  And propagate company name to broker API
 _, decision = ta.propagate("NVDA", "2025-06-12")
 print("--- Final Decision ---")
 print(decision)
